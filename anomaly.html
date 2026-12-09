@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anomaly detection</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+    --series: #257de0; --track: #efefef;
+    --good: #0aac23; --critical: #dc3c3d; --warning: #fbb315;
+    --field: #ffffff; --button: #191919; --button-ink: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+      --series: #338ced; --track: #2a2a2a;
+      --field: #0b0b0b; --button: #efefef; --button-ink: #0b0b0b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1500px; margin: 0 auto; padding: 12px 16px 16px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  h2 { font-size: 14px; font-weight: 600; margin: 0 0 8px; color: var(--ink-2); }
+  nav { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
+  nav a { padding: 6px 12px; color: var(--ink); text-decoration: none; }
+  nav a[aria-current="page"] { background: var(--button); color: var(--button-ink); }
+  .spacer { flex: 1; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+          border: 1px solid var(--border); background: var(--surface); white-space: nowrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ink-2); }
+  .dot.good { background: var(--good); } .dot.bad { background: var(--critical); }
+  .muted { color: var(--ink-2); }
+  .banner { padding: 7px 14px; border-radius: 10px; margin-bottom: 10px; border: 1px solid var(--border);
+            background: var(--surface); display: flex; gap: 10px; align-items: baseline; }
+  .banner[hidden] { display: none; }
+  .badge { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
+           border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700; flex: none; }
+  .badge.good { background: var(--good); } .badge.bad { background: var(--critical); }
+  .badge.warn { background: var(--warning); color: #0b0b0b; } .badge.off { background: var(--ink-2); }
+  .badge.big { width: 30px; height: 30px; font-size: 18px; }
+
+  .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .segmented { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
+  .segmented button { border: 0; background: none; color: var(--ink); padding: 6px 12px; font: inherit; cursor: pointer; }
+  .segmented button[aria-pressed="true"] { background: var(--button); color: var(--button-ink); }
+  button.plain { font: inherit; border-radius: 8px; padding: 6px 12px; cursor: pointer;
+                 border: 1px solid var(--border); background: var(--surface); color: var(--ink); }
+  input[type=text] { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--axis);
+                     background: var(--field); color: var(--ink); width: 170px; }
+  button:focus-visible, input:focus-visible, figure:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px; min-height: 0; }
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .side, .wide { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
+  .chartCard { display: flex; flex-direction: column; }
+  /* On a laptop-sized window everything fits on one screen: the chart takes the height left over */
+  @media (min-width: 860px) and (min-height: 560px) {
+    main { min-height: 100vh; display: flex; flex-direction: column; }
+    .layout { flex: 1 1 auto; min-height: 0; grid-template-columns: 360px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+    .chartCard { flex: 1 1 auto; }
+    .side .card:last-child { flex: 1 1 auto; }
+    svg { flex: 1 1 0; min-height: 0; height: auto; }
+    #tableCard { margin-top: 10px; }
+  }
+
+  .verdict { display: flex; align-items: center; gap: 12px; }
+  .verdict .word { font-size: 30px; font-weight: 650; line-height: 1.1; }
+  .detail { margin-top: 6px; min-height: 40px; }
+  .numbers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 16px; }
+  .numbers .n { font-size: 28px; font-weight: 650; line-height: 1.1; }
+  .counts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 10px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .counts b { color: var(--ink); font-weight: 600; }
+
+  figure { margin: 0; position: relative; min-width: 0; min-height: 0; flex: 1 1 auto; display: flex; flex-direction: column; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--ink-2); font-size: 12px; margin-bottom: 2px; }
+  .key { display: inline-flex; align-items: center; gap: 6px; }
+  .key i { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--series); }
+  .key i.dash { border-top: 2px dashed var(--ink-2); }
+  .key i.alarm { height: 10px; border: 0; background: var(--critical); border-radius: 2px; }
+  .key i.truth { height: 10px; border: 0; background: var(--ink-2); border-radius: 2px; }
+  svg { display: block; width: 100%; height: 280px; }
+  svg text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border);
+         border-radius: 8px; padding: 6px 9px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,0.12); white-space: nowrap; }
+  .tip[hidden] { display: none; }
+  .tip b { font-size: 14px; }
+  .empty { position: absolute; inset: 24px 0 0 0; display: flex; align-items: center; justify-content: center;
+           color: var(--ink-2); pointer-events: none; text-align: center; padding: 0 20px; }
+  .empty[hidden] { display: none; }
+
+  .zrow { display: grid; grid-template-columns: 124px minmax(0, 1fr) 48px; align-items: center; gap: 10px; padding: 3px 0; }
+  .ztrack { position: relative; height: 12px; background: var(--track); border-radius: 3px; }
+  .ztrack::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--axis); }
+  .zbar { position: absolute; top: 0; bottom: 0; background: var(--series); border-radius: 3px; }
+  .zval { text-align: right; font-variant-numeric: tabular-nums; }
+  ul.events { list-style: none; margin: 0; padding: 0; }
+  ul.events li { display: flex; gap: 8px; align-items: baseline; padding: 4px 0; border-bottom: 1px solid var(--grid); }
+  ul.events time { color: var(--ink-2); font-variant-numeric: tabular-nums; flex: none; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 5px 10px; border-bottom: 1px solid var(--grid); }
+  th { color: var(--ink-2); font-weight: 500; } th:first-child, td:first-child { text-align: left; }
+  td.left, th.left { text-align: left; }
+  #tableCard[hidden] { display: none; } #tableCard { overflow-x: auto; flex: none; }
+  @media (min-width: 860px) and (max-height: 740px) {
+    main { padding: 8px 14px 10px; } header, .filters { margin-bottom: 6px; } .banner { padding: 4px 12px; margin-bottom: 6px; }
+    .layout, .side, .wide { gap: 6px; } .card { padding: 8px 14px; } h2 { margin-bottom: 4px; }
+    .verdict .word { font-size: 24px; } .detail { min-height: 36px; margin-top: 2px; } .numbers .n { font-size: 22px; }
+    .counts { margin-top: 4px; } .zrow { padding: 1px 0; } ul.events li { padding: 2px 0; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title">Anomaly detection</h1>
+    <nav aria-label="Pages"><a href="/">Bioreactor</a><a href="/anomaly" aria-current="page">Anomaly detection</a></nav>
+    <span class="chip" id="link"><span class="dot"></span><span>Connecting…</span></span>
+    <span class="spacer"></span>
+    <button class="plain" id="tableButton" type="button" aria-expanded="false">Show table</button>
+  </header>
+
+  <div class="banner" id="demoBanner" hidden><span class="badge warn">!</span>
+    <span><b>Simulated data.</b> This is the demo mode. The stream and its faults are made up by the dashboard, not sent by the staff simulator.</span></div>
+  <div class="banner" id="baselineBanner" hidden><span class="badge off">–</span>
+    <span><b>No baseline yet.</b> Stop the dashboard, run <code>python anomaly.py train</code> to learn what normal looks like, then start it again.</span></div>
+
+  <div class="filters">
+    <span class="muted">Watching</span>
+    <span class="segmented" id="streamButtons"></span>
+    <form id="otherForm" style="display:flex;gap:6px;align-items:center;">
+      <label class="muted" for="otherStream">or another stream</label>
+      <input type="text" id="otherStream" placeholder="stream name" autocomplete="off">
+      <button class="plain" type="submit">Watch</button>
+    </form>
+    <span class="spacer"></span>
+    <span class="muted">Show the last</span>
+    <span class="segmented" id="windowButtons">
+      <button type="button" data-minutes="5">5 min</button>
+      <button type="button" data-minutes="15" aria-pressed="true">15 min</button>
+      <button type="button" data-minutes="60">60 min</button>
+    </span>
+  </div>
+
+  <div class="layout">
+    <div class="side">
+      <section class="card">
+        <h2>Detector says</h2>
+        <div class="verdict"><span class="badge big off" id="verdictBadge">–</span><span class="word" id="verdictWord">Waiting</span></div>
+        <div class="detail" id="verdictDetail"></div>
+      </section>
+      <section class="card">
+        <h2>Score against the fault labels</h2>
+        <div id="scoreBody"></div>
+      </section>
+      <section class="card">
+        <h2>Compared with the largest value in fault-free running</h2>
+        <div id="zrows"></div>
+      </section>
+    </div>
+    <div class="wide">
+      <section class="card chartCard">
+        <h2>Anomaly score over time</h2>
+        <figure id="figure" tabindex="0" aria-label="Anomaly score over time. Use the left and right arrow keys to read values.">
+          <div class="legend">
+            <span class="key"><i></i><span>Score</span></span>
+            <span class="key"><i class="dash"></i><span>Alarm threshold</span></span>
+            <span class="key"><i class="alarm"></i><span>Detector alarm</span></span>
+            <span class="key" id="truthKey"><i class="truth"></i><span>Actual fault, from the labels</span></span>
+          </div>
+          <svg id="chart" role="img"></svg>
+          <div class="tip" id="tip" hidden></div>
+          <div class="empty" id="empty">Waiting for the stream…</div>
+        </figure>
+      </section>
+      <section class="card">
+        <h2>Alarm history</h2>
+        <ul class="events" id="events"></ul>
+      </section>
+    </div>
+  </div>
+
+  <section class="card" id="tableCard" hidden>
+    <table><thead><tr><th>Time</th><th>Score</th><th class="left">Detector</th><th class="left">Label</th></tr></thead><tbody id="tableBody"></tbody></table>
+  </section>
+</main>
+
+<script>
+"use strict";
+const SVG = "http://www.w3.org/2000/svg";
+const NAMES = { temp_step: "Temperature step", ph_step: "pH step", heater_power: "Heater power" };
+let samples = [], state = null, features = [], windowMinutes = 15, demo = false, hover = null;
+
+const $ = (id) => document.getElementById(id);
+function el(name, attrs, parent) {
+  const node = document.createElementNS(SVG, name);
+  for (const key in attrs) node.setAttribute(key, attrs[key]);
+  if (parent) parent.appendChild(node);
+  return node;
+}
+function html(tag, className, text, parent) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = text;
+  if (parent) parent.appendChild(node);
+  return node;
+}
+const clock = (seconds, withSeconds = true) =>
+  new Date(seconds * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: withSeconds ? "2-digit" : undefined, hour12: false });
+const latest = () => samples[samples.length - 1];
+const fmt = (value, digits = 2) => (value === null || value === undefined ? "–" : Number(value).toFixed(digits));
+
+function visible() {
+  const from = Date.now() / 1000 - windowMinutes * 60;
+  let start = 0;
+  while (start < samples.length && samples[start].time < from) start++;
+  return samples.slice(start);
+}
+
+// ---------- Score chart: log scale, with two strips underneath ----------
+function draw() {
+  const svg = $("chart"), width = svg.clientWidth || 800, height = Math.max(170, svg.clientHeight || 280);
+  const m = { left: 46, right: 14, top: 10, bottom: 24 }, strips = 44;
+  const plotBottom = height - m.bottom - strips;
+  svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+  svg.replaceChildren();
+  const now = Date.now() / 1000, from = now - windowMinutes * 60;
+  const data = visible();
+  const high = state && state.high, low = state && state.low;
+  $("empty").hidden = data.length > 0;
+  if (state && !state.has_baseline) $("empty").textContent = "No baseline yet, so nothing is being scored.";
+  else if (state && state.seen <= state.warmup) $("empty").textContent = "Warming up: " + state.seen + " of " + state.warmup + " samples…";
+  else $("empty").textContent = samples.length ? "No samples in this time window" : "Waiting for the stream…";
+
+  let top = Math.max(10, (high || 1) * 4);
+  for (const s of data) top = Math.max(top, s.score * 1.3);
+  const maxLog = Math.ceil(Math.log10(top)), minLog = -0.5;
+  const x = (t) => m.left + (t - from) / (now - from) * (width - m.left - m.right);
+  const y = (v) => m.top + (maxLog - Math.log10(Math.max(v, 0.32))) / (maxLog - minLog) * (plotBottom - m.top);
+
+  for (let p = 0; p <= maxLog; p++) {
+    const v = Math.pow(10, p);
+    el("line", { x1: m.left, x2: width - m.right, y1: y(v), y2: y(v), stroke: "var(--grid)", "stroke-width": 1 }, svg);
+    el("text", { x: m.left - 8, y: y(v) + 4, "text-anchor": "end" }, svg).textContent = v.toLocaleString();
+  }
+  el("line", { x1: m.left, x2: width - m.right, y1: plotBottom, y2: plotBottom, stroke: "var(--axis)", "stroke-width": 1 }, svg);
+  const ticks = width < 520 ? 3 : 5;
+  for (let i = 0; i < ticks; i++) {
+    const t = from + (now - from) * i / (ticks - 1);
+    el("text", { x: x(t), y: height - 7, "text-anchor": i === 0 ? "start" : i === ticks - 1 ? "end" : "middle" }, svg)
+      .textContent = clock(t, windowMinutes <= 15);
+  }
+  for (const [value, label] of (high === low ? [[high, "alarm above"]] : [[high, "raise"], [low, "clear"]])) {
+    if (!value) continue;
+    el("line", { x1: m.left, x2: width - m.right, y1: y(value), y2: y(value), stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "5 4" }, svg);
+    el("text", { x: width - m.right - 4, y: y(value) - 5, "text-anchor": "end" }, svg).textContent = label + " " + value.toFixed(1);
+  }
+
+  // Strips: when the detector had its alarm up, and when the labels say a fault was really active
+  const labelled = state && state.labelled;
+  $("truthKey").hidden = !labelled;
+  const rows = [["Alarm", plotBottom + 8, (s) => s.alarm, "var(--critical)"]];
+  if (labelled) rows.push(["Fault", plotBottom + 26, (s) => s.labels && s.labels.length > 0, "var(--ink-2)"]);
+  for (const [name, top2, test, colour] of rows) {
+    el("text", { x: m.left - 8, y: top2 + 10, "text-anchor": "end" }, svg).textContent = name;
+    el("rect", { x: m.left, y: top2, width: width - m.left - m.right, height: 12, fill: "var(--track)", rx: 2 }, svg);
+    let startAt = null;
+    data.forEach((s, i) => {
+      const on = test(s), next = data[i + 1];
+      if (on && startAt === null) startAt = s.time;
+      const gap = next && next.time - s.time > 3.5;
+      if (startAt !== null && (!on || !next || gap || !test(next))) {
+        const endAt = on ? s.time + 1 : s.time;
+        el("rect", { x: x(startAt), y: top2, width: Math.max(2, x(Math.min(endAt, now)) - x(startAt)), height: 12, fill: colour, rx: 2 }, svg);
+        startAt = null;
+      }
+    });
+  }
+  if (!data.length) { $("tip").hidden = true; return; }
+
+  const runs = [[]];
+  for (let i = 0; i < data.length; i++) {
+    if (i && data[i].time - data[i - 1].time > 3.5) runs.push([]);
+    runs[runs.length - 1].push(data[i]);
+  }
+  for (const run of runs) {
+    const d = run.map((s, i) => (i ? "L" : "M") + x(s.time).toFixed(1) + "," + y(s.score).toFixed(1)).join("");
+    el("path", { d, fill: "none", stroke: "var(--series)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+  }
+  const last = data[data.length - 1];
+  el("circle", { cx: x(last.time), cy: y(last.score), r: 4.5, fill: "var(--series)", stroke: "var(--surface)", "stroke-width": 2 }, svg);
+
+  const tip = $("tip");
+  if (hover && hover.time >= from) {
+    el("line", { x1: x(hover.time), x2: x(hover.time), y1: m.top, y2: height - m.bottom, stroke: "var(--axis)", "stroke-width": 1 }, svg);
+    el("circle", { cx: x(hover.time), cy: y(hover.score), r: 4.5, fill: "var(--series)", stroke: "var(--surface)", "stroke-width": 2 }, svg);
+    tip.replaceChildren(); tip.hidden = false;
+    html("div", "muted", clock(hover.time), tip);
+    const row = html("div", "", null, tip); html("b", "", hover.score.toFixed(1), row); html("span", "muted", "  score", row);
+    html("div", "", "Detector: " + (hover.alarm ? "alarm" + (hover.where.length ? ", " + hover.where.join(", ") : "") : "normal"), tip);
+    if (hover.labels) html("div", "", "Label: " + (hover.labels.length ? hover.labels.join(", ") : "no fault"), tip);
+    const offset = svg.getBoundingClientRect().top - $("figure").getBoundingClientRect().top;
+    const tipWidth = tip.offsetWidth, px = x(hover.time);
+    tip.style.left = Math.max(0, Math.min(width - tipWidth, px + 12 + tipWidth > width ? px - tipWidth - 12 : px + 12)) + "px";
+    tip.style.top = (offset + m.top) + "px";
+  } else tip.hidden = true;
+}
+$("figure").addEventListener("pointermove", (event) => {
+  const box = $("chart").getBoundingClientRect(), now = Date.now() / 1000, from = now - windowMinutes * 60;
+  const t = from + (event.clientX - box.left - 46) / (box.width - 60) * (now - from);
+  hover = null;
+  for (const s of visible()) if (!hover || Math.abs(s.time - t) < Math.abs(hover.time - t)) hover = s;
+  draw();
+});
+$("figure").addEventListener("pointerleave", () => { hover = null; draw(); });
+$("figure").addEventListener("blur", () => { hover = null; draw(); });
+$("figure").addEventListener("keydown", (event) => {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  event.preventDefault();
+  const data = visible(); if (!data.length) return;
+  let index = hover ? data.indexOf(hover) : data.length - 1;
+  hover = data[Math.max(0, Math.min(data.length - 1, index + (event.key === "ArrowLeft" ? -1 : 1)))];
+  draw();
+});
+
+// ---------- Tiles, bars, history ----------
+function refresh() {
+  const now = latest(), age = now ? Date.now() / 1000 - now.time : Infinity, live = age < 4;
+  const link = $("link"), dot = link.firstElementChild, text = link.lastElementChild;
+  if (state && !state.broker) { dot.className = "dot bad"; text.textContent = "Not connected to the broker"; }
+  else if (state && state.seen === 0) { dot.className = "dot"; text.textContent = "Connected, nothing from this stream yet"; }
+  else if (live || (state && state.seen <= state.warmup && state.seen > 0)) { dot.className = "dot good"; text.textContent = "Live"; }
+  else { dot.className = "dot bad"; text.textContent = now ? "No sample for " + (age < 120 ? Math.round(age) + " s" : Math.round(age / 60) + " min") : "Waiting"; }
+  if (state) {
+    $("baselineBanner").hidden = state.has_baseline;
+    for (const button of $("streamButtons").children) button.setAttribute("aria-pressed", button.dataset.stream === state.stream);
+  }
+
+  const badge = $("verdictBadge"), word = $("verdictWord"), detail = $("verdictDetail");
+  detail.replaceChildren();
+  if (!state || !state.has_baseline) { badge.className = "badge big off"; badge.textContent = "–"; word.textContent = "Idle"; }
+  else if (!now) {
+    badge.className = "badge big off"; badge.textContent = "–"; word.textContent = "Warming up";
+    html("div", "muted", state.seen + " of " + state.warmup + " samples collected", detail);
+  } else if (now.alarm) {
+    badge.className = "badge big bad"; badge.textContent = "!"; word.textContent = "Fault detected";
+    html("div", "", "Looks like: " + (now.where.length ? now.where.join(", ") : "not clear which part"), detail);
+    html("div", "muted", "Score " + now.score.toFixed(1) + ". The alarm clears when the score is back below " + fmt(state.low, 1) + ".", detail);
+  } else {
+    badge.className = "badge big good"; badge.textContent = "✓"; word.textContent = "Normal";
+    html("div", "muted", "Score " + now.score.toFixed(1) + ". The alarm is raised above " + fmt(state.high, 1) + ".", detail);
+  }
+
+  const body = $("scoreBody"); body.replaceChildren();
+  if (!state || state.labelled === null) html("div", "muted", "Nothing scored yet.", body);
+  else if (!state.labelled) html("div", "muted", "This stream carries no fault labels, so there is nothing to score against. The alarms above are the detector's own judgement.", body);
+  else {
+    const grid = html("div", "numbers", null, body);
+    for (const [name, value] of [["Precision", state.precision], ["Recall", state.recall], ["F1", state.f1]]) {
+      const cell = html("div", "", null, grid); html("div", "muted", name, cell); html("div", "n", fmt(value), cell);
+    }
+    const counts = html("div", "counts", null, body), c = state.counts;
+    for (const [name, value] of [["TP", c.tp], ["TN", c.tn], ["FP", c.fp], ["FN", c.fn]]) {
+      const item = html("span", "", name + " ", counts); html("b", "", value, item);
+    }
+    html("div", "muted", "Caught " + state.caught + " of " + state.episodes + " fault episodes" +
+      (state.delay === null ? "" : ", median delay " + Math.round(state.delay) + " s"), body).style.marginTop = "6px";
+  }
+
+  const rows = $("zrows"); rows.replaceChildren();
+  for (const name of features) {
+    const z = now && now.z[name] !== undefined ? now.z[name] : null;
+    const row = html("div", "zrow", null, rows);
+    html("div", "", NAMES[name] || name, row);
+    const track = html("div", "ztrack", null, row);
+    if (z !== null) {
+      const share = Math.min(Math.abs(z), 8) / 8 * 50, bar = html("div", "zbar", null, track);
+      bar.style.width = share + "%"; bar.style.left = (z >= 0 ? 50 : 50 - share) + "%";
+    }
+    html("div", "zval", z === null ? "–" : (z >= 0 ? "+" : "−") + Math.abs(z).toFixed(1), row);
+  }
+
+  const list = $("events"); list.replaceChildren();
+  const events = state ? state.events.slice().reverse().slice(0, 4) : [];
+  if (!events.length) html("li", "muted", "No alarms yet on this stream.", list);
+  for (const event of events) {
+    const item = html("li", "", null, list);
+    html("time", "", clock(event.time), item);
+    html("span", "badge " + (event.what === "raised" ? "bad" : "good"), event.what === "raised" ? "!" : "✓", item);
+    html("span", "", event.what === "raised" ? "Alarm raised" + (event.where.length ? ": " + event.where.join(", ") : "") : "Alarm cleared", item);
+  }
+  draw();
+  if (!$("tableCard").hidden) fillTable();
+}
+function fillTable() {
+  const body = $("tableBody"); body.replaceChildren();
+  for (const s of samples.slice(-30).reverse()) {
+    const row = html("tr", "", null, body);
+    html("td", "", clock(s.time), row); html("td", "", s.score.toFixed(1), row);
+    html("td", "left", s.alarm ? "alarm" : "normal", row);
+    html("td", "left", s.labels ? (s.labels.length ? s.labels.join(", ") : "no fault") : "", row);
+  }
+}
+
+// ---------- Controls ----------
+async function watch(stream) {
+  await fetch("/anomaly/stream", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ stream }) });
+}
+$("otherForm").addEventListener("submit", (event) => { event.preventDefault(); const name = $("otherStream").value.trim(); if (name) watch(name); });
+$("windowButtons").addEventListener("click", (event) => {
+  const button = event.target.closest("button"); if (!button) return;
+  windowMinutes = Number(button.dataset.minutes);
+  for (const other of $("windowButtons").children) other.setAttribute("aria-pressed", other === button);
+  refresh();
+});
+$("tableButton").addEventListener("click", () => {
+  const card = $("tableCard"); card.hidden = !card.hidden;
+  $("tableButton").textContent = card.hidden ? "Show table" : "Hide table";
+  $("tableButton").setAttribute("aria-expanded", !card.hidden);
+  refresh();
+});
+
+async function start() {
+  const history = await (await fetch("/anomaly/history")).json();
+  samples = history.samples; state = history.state; features = history.features; demo = history.demo;
+  $("title").textContent = "Bioreactor " + history.team.toUpperCase();
+  $("demoBanner").hidden = !demo;
+  for (const stream of history.streams) {
+    const button = html("button", "", stream, $("streamButtons"));
+    button.type = "button"; button.dataset.stream = stream;
+    button.addEventListener("click", () => watch(stream));
+  }
+  refresh();
+  const events = new EventSource("/anomaly/events");
+  events.onmessage = (message) => {
+    const event = JSON.parse(message.data);
+    if (event.type === "sample") { samples.push(event); if (samples.length > 3600) samples.shift(); }
+    else if (event.type === "state") { state = event; }
+    else if (event.type === "reset") { samples = []; hover = null; }
+    refresh();
+  };
+  events.onerror = () => { if (state) state.broker = false; };
+  setInterval(refresh, 1000);
+  window.addEventListener("resize", refresh);
+}
+start();
+</script>
+</body>
+</html>

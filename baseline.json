@@ -1,0 +1,21 @@
+{
+  "created": "2026-12-09T15:39:55",
+  "samples": 2275,
+  "units": {
+    "temp_step": 0.16924520952224142,
+    "ph_step": 1.739864823029123,
+    "heater_power": 0.0001912212317367319
+  },
+  "threshold_high": 2.0,
+  "threshold_low": 2.0,
+  "temp_setpoint": 30.0,
+  "temp_error_sigma": 0.014380401240044884,
+  "heater_median": 0.4629728675460698,
+  "heater_sigma": 0.003107717747594236,
+  "efficiency_median": 0.0035992729618602856,
+  "typical_score": 0.48940107576184644,
+  "onset_direction": {
+    "temp_step": -1,
+    "ph_step": -1
+  }
+}

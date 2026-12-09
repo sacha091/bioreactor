@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bioreactor dashboard</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+    --series: #257de0; --band: rgba(37,125,224,0.10);
+    --good: #0aac23; --critical: #dc3c3d; --warning: #fbb315;
+    --field: #ffffff; --button: #191919; --button-ink: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+      --series: #338ced; --band: rgba(51,140,237,0.14);
+      --field: #0b0b0b; --button: #efefef; --button-ink: #0b0b0b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1500px; margin: 0 auto; padding: 12px 16px 16px; }
+
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  nav { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface); }
+  nav a { padding: 6px 12px; color: var(--ink); text-decoration: none; }
+  nav a[aria-current="page"] { background: var(--button); color: var(--button-ink); }
+  .spacer { flex: 1; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+          border: 1px solid var(--border); background: var(--surface); white-space: nowrap; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ink-2); }
+  .dot.good { background: var(--good); } .dot.bad { background: var(--critical); }
+  .muted { color: var(--ink-2); }
+  .banner { padding: 7px 14px; border-radius: 10px; margin-bottom: 10px; border: 1px solid var(--border);
+            background: var(--surface); display: flex; gap: 10px; align-items: baseline; }
+  .banner[hidden] { display: none; }
+  .badge { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
+           border-radius: 50%; color: #fff; font-size: 12px; font-weight: 700; flex: none; }
+  .badge.good { background: var(--good); } .badge.bad { background: var(--critical); }
+  .badge.warn { background: var(--warning); color: #0b0b0b; } .badge.off { background: var(--ink-2); }
+
+  .segmented { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden;
+               background: var(--surface); }
+  .segmented button { border: 0; background: none; color: var(--ink); padding: 6px 12px; font: inherit; cursor: pointer; }
+  .segmented button[aria-pressed="true"] { background: var(--button); color: var(--button-ink); }
+  button.plain, button.primary { font: inherit; border-radius: 8px; padding: 6px 12px; cursor: pointer;
+                                 border: 1px solid var(--border); background: var(--surface); color: var(--ink); }
+  button.primary { background: var(--button); color: var(--button-ink); border-color: transparent; }
+  button:focus-visible, input:focus-visible, figure:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
+
+  .card { display: grid; grid-template-columns: 250px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 8px 20px;
+          background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px;
+          margin-bottom: 10px; min-height: 0; }
+  .card h2 { font-size: 14px; font-weight: 600; margin: 0; color: var(--ink-2); }
+  .value { font-size: 36px; font-weight: 650; line-height: 1.1; letter-spacing: -0.01em; }
+  .value small { font-size: 16px; font-weight: 500; color: var(--ink-2); margin-left: 4px; }
+  .status { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; min-height: 20px; }
+  form.set { display: flex; align-items: center; gap: 6px; }
+  form.set label { color: var(--ink-2); }
+  form.set input { width: 84px; font: inherit; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--axis);
+                   background: var(--field); color: var(--ink); }
+  form.set button { padding: 5px 12px; }
+  .confirm, .extra { color: var(--ink-2); font-size: 12px; margin-top: 4px; min-height: 17px; }
+  .confirm.error { color: var(--ink); }
+
+  figure { margin: 0; position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--ink-2); font-size: 12px; margin-bottom: 2px; }
+  .key { display: inline-flex; align-items: center; gap: 6px; }
+  .key i { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--series); }
+  .key i.set { border-top: 2px dashed var(--ink-2); }
+  .key i.band { height: 10px; border: 0; background: var(--band); }
+  svg { display: block; width: 100%; height: 200px; }
+
+  /* On a laptop-sized window everything fits on one screen: the three charts share the height */
+  @media (min-width: 860px) and (min-height: 560px) {
+    main { min-height: 100vh; display: flex; flex-direction: column; }
+    #cards { flex: 1 1 auto; min-height: 0; display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    #cards .card { margin-bottom: 0; }
+    svg { flex: 1 1 0; min-height: 0; height: auto; }
+    #tableCard { margin-top: 10px; }
+  }
+  @media (max-width: 859px) { .card { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; } }
+  svg text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border);
+         border-radius: 8px; padding: 6px 9px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,0.12);
+         white-space: nowrap; }
+  .tip[hidden] { display: none; }
+  .tip b { font-size: 14px; }
+  .tip .row { display: flex; align-items: center; gap: 6px; }
+  .empty { position: absolute; inset: 24px 0 0 0; display: flex; align-items: center; justify-content: center;
+           color: var(--ink-2); pointer-events: none; }
+  .empty[hidden] { display: none; }
+
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 5px 10px; border-bottom: 1px solid var(--grid); }
+  th { color: var(--ink-2); font-weight: 500; } th:first-child, td:first-child { text-align: left; }
+  #tableCard { display: block; overflow-x: auto; flex: none; } #tableCard[hidden] { display: none; }
+  @media (min-width: 860px) and (max-height: 740px) {
+    main { padding: 8px 14px 10px; } header { margin-bottom: 6px; } .banner { padding: 4px 12px; margin-bottom: 6px; }
+    #cards { gap: 6px; } .card { padding: 6px 14px; } .value { font-size: 28px; } .status { margin: 1px 0 4px; }
+    .confirm, .extra { margin-top: 1px; min-height: 15px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1 id="title">Bioreactor</h1>
+    <nav aria-label="Pages"><a href="/" aria-current="page">Bioreactor</a><a href="/anomaly">Anomaly detection</a></nav>
+    <span class="chip" id="link"><span class="dot"></span><span>Connecting…</span></span>
+    <span class="muted" id="log"></span>
+    <span class="spacer"></span>
+    <span class="muted">Show the last</span>
+    <span class="segmented" id="windowButtons">
+      <button type="button" data-minutes="2">2 min</button>
+      <button type="button" data-minutes="10" aria-pressed="true">10 min</button>
+      <button type="button" data-minutes="30">30 min</button>
+    </span>
+    <button class="plain" id="tableButton" type="button" aria-expanded="false">Show table</button>
+    <button class="plain" id="runButton" type="button">Stop everything</button>
+  </header>
+
+  <div class="banner" id="demoBanner" hidden><span class="badge warn">!</span>
+    <span><b>Simulated data.</b> This is the demo mode. Nothing here comes from the real bioreactor and nothing is logged.</span></div>
+  <div class="banner" id="faultBanner" hidden><span class="badge bad">!</span><span id="faultText"></span></div>
+
+  <div id="cards"></div>
+
+  <section class="card" id="tableCard" hidden>
+    <table>
+      <thead><tr><th>Time</th><th>Temp (°C)</th><th>Set</th><th>pH</th><th>Set</th><th>Speed (RPM)</th><th>Set</th></tr></thead>
+      <tbody id="tableBody"></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+"use strict";
+// One entry per chart. key = name in the controller's report line, topic = name the setpoint is sent under.
+const CHARTS = [
+  { key: "T",   set: "SET_T",   topic: "temperature", title: "Temperature",    unit: "°C",  digits: 2, setDigits: 1, step: 0.5 },
+  { key: "PH",  set: "SET_PH",  topic: "ph",          title: "pH",             unit: "",    digits: 2, setDigits: 2, step: 0.1 },
+  { key: "RPM", set: "SET_RPM", topic: "rpm",         title: "Stirring speed", unit: "RPM", digits: 0, setDigits: 0, step: 50 },
+];
+const FAULTS = { 1: "thermistor not reading", 2: "pH sensor not reading", 4: "over temperature, heater shut off", 8: "motor not turning" };
+const SVG = "http://www.w3.org/2000/svg";
+const samples = [];
+let tolerance = {}, controls = {}, windowMinutes = 10, brokerOk = false, demo = false;
+const hover = {};      // chart key -> sample being pointed at
+const pending = {};    // topic -> value sent and not yet confirmed by the controller
+
+const $ = (id) => document.getElementById(id);
+function el(name, attrs, parent) {
+  const node = document.createElementNS(SVG, name);
+  for (const key in attrs) node.setAttribute(key, attrs[key]);
+  if (parent) parent.appendChild(node);
+  return node;
+}
+function html(tag, className, text, parent) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined && text !== null) node.textContent = text;
+  if (parent) parent.appendChild(node);
+  return node;
+}
+const clock = (seconds, withSeconds = true) =>
+  new Date(seconds * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: withSeconds ? "2-digit" : undefined, hour12: false });
+const latest = () => samples[samples.length - 1];
+
+// ---------- Build the three cards ----------
+for (const chart of CHARTS) {
+  const card = html("section", "card", null, $("cards"));
+  const tile = html("div", "tile", null, card);
+  html("h2", "", chart.title, tile);
+  const value = html("div", "value", "–", tile);
+  const status = html("div", "status", null, tile);
+  const form = html("form", "set", null, tile);
+  const label = html("label", "", "Setpoint", form);
+  const input = html("input", "", null, form);
+  input.type = "number"; input.step = chart.step; input.required = true; input.id = "input-" + chart.key;
+  label.htmlFor = input.id;
+  const button = html("button", "primary", "Set", form); button.type = "submit";
+  const confirm = html("div", "confirm", "", tile);
+  const extra = html("div", "extra", "", tile);
+
+  const figure = html("figure", "", null, card);
+  figure.tabIndex = 0;
+  figure.setAttribute("aria-label", chart.title + " over time. Use the left and right arrow keys to read values.");
+  const legend = html("div", "legend", null, figure);
+  for (const [cls, text] of [["", "Measured"], ["set", "Setpoint"], ["band", "Allowed band"]]) {
+    const key = html("span", "key", null, legend); html("i", cls, null, key); html("span", "", text, key);
+  }
+  const svg = el("svg", { role: "img" }, figure);
+  const tip = html("div", "tip", null, figure); tip.hidden = true;
+  const empty = html("div", "empty", "Waiting for the first reading…", figure);
+  Object.assign(chart, { value, status, form, input, confirm, extra, figure, svg, tip, empty });
+
+  form.addEventListener("submit", (event) => { event.preventDefault(); sendSetpoint(chart.topic, Number(input.value), chart); });
+  figure.addEventListener("pointermove", (event) => pointAt(chart, event));
+  figure.addEventListener("pointerleave", () => { delete hover[chart.key]; draw(chart); });
+  figure.addEventListener("blur", () => { delete hover[chart.key]; draw(chart); });
+  figure.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const visible = visibleSamples();
+    if (!visible.length) return;
+    let index = hover[chart.key] ? visible.indexOf(hover[chart.key]) : visible.length - 1;
+    index = Math.max(0, Math.min(visible.length - 1, index + (event.key === "ArrowLeft" ? -1 : 1)));
+    hover[chart.key] = visible[index]; draw(chart);
+  });
+}
+
+// ---------- Sending setpoints ----------
+async function sendSetpoint(topic, value, chart) {
+  const note = chart ? chart.confirm : null;
+  try {
+    const response = await fetch("/set", { method: "POST", headers: { "Content-Type": "application/json" },
+                                           body: JSON.stringify({ name: topic, value }) });
+    const answer = await response.json();
+    if (answer.ok) { pending[topic] = value; if (note) { note.className = "confirm"; note.textContent = "Sent " + value + ". Waiting for the controller…"; } }
+    else if (note) { note.className = "confirm error"; note.textContent = "Not sent. " + answer.message; }
+  } catch (error) {
+    if (note) { note.className = "confirm error"; note.textContent = "Not sent. The dashboard script has stopped."; }
+  }
+}
+$("runButton").addEventListener("click", () => {
+  const now = latest();
+  sendSetpoint("run", now && now.RUN === 0 ? 1 : 0, null);
+});
+
+// ---------- Chart drawing ----------
+function visibleSamples() {
+  const from = Date.now() / 1000 - windowMinutes * 60;
+  let start = 0;
+  while (start < samples.length && samples[start].time < from) start++;
+  return samples.slice(start);
+}
+function niceStep(range, target) {
+  const raw = range / target, power = Math.pow(10, Math.floor(Math.log10(raw))), unit = raw / power;
+  return (unit < 1.5 ? 1 : unit < 3 ? 2 : unit < 7 ? 5 : 10) * power;
+}
+function draw(chart) {
+  const svg = chart.svg, width = svg.clientWidth || 600, height = Math.max(110, svg.clientHeight || 200);
+  const m = { left: 46, right: 14, top: 10, bottom: 24 };
+  svg.setAttribute("viewBox", "0 0 " + width + " " + height);
+  svg.replaceChildren();
+  const now = Date.now() / 1000, from = now - windowMinutes * 60;
+  const data = visibleSamples().filter((s) => Number.isFinite(s[chart.key]));
+  chart.empty.hidden = data.length > 0;
+  chart.empty.textContent = samples.length ? "No readings in this time window" : "Waiting for the first reading…";
+  const tol = tolerance[chart.key] || 0;
+
+  // Vertical range: everything measured, plus the setpoint and its band, with a little air
+  let low = Infinity, high = -Infinity;
+  for (const s of data) {
+    low = Math.min(low, s[chart.key]); high = Math.max(high, s[chart.key]);
+    if (Number.isFinite(s[chart.set])) { low = Math.min(low, s[chart.set] - tol); high = Math.max(high, s[chart.set] + tol); }
+  }
+  if (!data.length) { low = 0; high = 1; }
+  const pad = Math.max((high - low) * 0.12, tol * 0.5, 1e-6);
+  low -= pad; high += pad;
+  const step = niceStep(high - low, 4);
+  const x = (t) => m.left + (t - from) / (now - from) * (width - m.left - m.right);
+  const y = (v) => m.top + (high - v) / (high - low) * (height - m.top - m.bottom);
+
+  // Gridlines and axis labels
+  const decimals = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+  for (let v = Math.ceil(low / step) * step; v <= high + 1e-9; v += step) {
+    el("line", { x1: m.left, x2: width - m.right, y1: y(v), y2: y(v), stroke: "var(--grid)", "stroke-width": 1 }, svg);
+    el("text", { x: m.left - 8, y: y(v) + 4, "text-anchor": "end" }, svg).textContent = v.toFixed(decimals);
+  }
+  el("line", { x1: m.left, x2: width - m.right, y1: height - m.bottom, y2: height - m.bottom, stroke: "var(--axis)", "stroke-width": 1 }, svg);
+  const ticks = width < 520 ? 3 : 5;
+  for (let i = 0; i < ticks; i++) {
+    const t = from + (now - from) * i / (ticks - 1);
+    const anchor = i === 0 ? "start" : i === ticks - 1 ? "end" : "middle";
+    el("text", { x: x(t), y: height - 7, "text-anchor": anchor }, svg).textContent = clock(t, windowMinutes <= 10);
+  }
+  if (!data.length) return;
+
+  // Split into runs, so a gap in the data shows as a gap in the line
+  const runs = [[]];
+  for (let i = 0; i < data.length; i++) {
+    if (i && data[i].time - data[i - 1].time > 3.5) runs.push([]);
+    runs[runs.length - 1].push(data[i]);
+  }
+  for (const run of runs) {
+    const withSet = run.filter((s) => Number.isFinite(s[chart.set]));
+    if (withSet.length) {
+      // Setpoint drawn as steps, with the allowed band around it
+      let upper = "", lower = "", line = "";
+      withSet.forEach((s, i) => {
+        const next = withSet[i + 1], x0 = x(s.time), x1 = next ? x(next.time) : x0;
+        upper += (i ? "L" : "M") + x0 + "," + y(s[chart.set] + tol) + "L" + x1 + "," + y(s[chart.set] + tol);
+        lower = "L" + x1 + "," + y(s[chart.set] - tol) + "L" + x0 + "," + y(s[chart.set] - tol) + lower;
+        line += (i ? "L" : "M") + x0 + "," + y(s[chart.set]) + "L" + x1 + "," + y(s[chart.set]);
+      });
+      el("path", { d: upper + lower + "Z", fill: "var(--band)" }, svg);
+      el("path", { d: line, fill: "none", stroke: "var(--ink-2)", "stroke-width": 1.5, "stroke-dasharray": "5 4" }, svg);
+    }
+    const d = run.map((s, i) => (i ? "L" : "M") + x(s.time).toFixed(1) + "," + y(s[chart.key]).toFixed(1)).join("");
+    el("path", { d, fill: "none", stroke: "var(--series)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, svg);
+  }
+  const last = data[data.length - 1];
+  el("circle", { cx: x(last.time), cy: y(last[chart.key]), r: 4.5, fill: "var(--series)", stroke: "var(--surface)", "stroke-width": 2 }, svg);
+
+  // Crosshair and tooltip
+  const at = hover[chart.key];
+  if (at && at.time >= from && Number.isFinite(at[chart.key])) {
+    el("line", { x1: x(at.time), x2: x(at.time), y1: m.top, y2: height - m.bottom, stroke: "var(--axis)", "stroke-width": 1 }, svg);
+    el("circle", { cx: x(at.time), cy: y(at[chart.key]), r: 4.5, fill: "var(--series)", stroke: "var(--surface)", "stroke-width": 2 }, svg);
+    const tip = chart.tip; tip.replaceChildren(); tip.hidden = false;
+    html("div", "muted", clock(at.time), tip);
+    const row = html("div", "row", null, tip); html("i", "", null, html("span", "key", null, row));
+    html("b", "", at[chart.key].toFixed(chart.digits) + (chart.unit ? " " + chart.unit : ""), row); html("span", "muted", "measured", row);
+    if (Number.isFinite(at[chart.set])) {
+      const row2 = html("div", "row", null, tip); html("i", "set", null, html("span", "key", null, row2));
+      html("b", "", at[chart.set].toFixed(chart.setDigits), row2); html("span", "muted", "setpoint", row2);
+    }
+    const svgTop = svg.getBoundingClientRect().top - chart.figure.getBoundingClientRect().top;
+    const tipWidth = tip.offsetWidth, px = x(at.time);
+    tip.style.left = Math.max(0, Math.min(width - tipWidth, px + 12 + tipWidth > width ? px - tipWidth - 12 : px + 12)) + "px";
+    tip.style.top = (svgTop + m.top) + "px";
+  } else chart.tip.hidden = true;
+}
+function pointAt(chart, event) {
+  const box = chart.svg.getBoundingClientRect(), width = box.width;
+  const now = Date.now() / 1000, from = now - windowMinutes * 60;
+  const t = from + (event.clientX - box.left - 46) / (width - 46 - 14) * (now - from);
+  let best = null;
+  for (const s of visibleSamples()) if (!best || Math.abs(s.time - t) < Math.abs(best.time - t)) best = s;
+  hover[chart.key] = best; draw(chart);
+}
+
+// ---------- Tiles, header and table ----------
+function setStatus(node, kind, symbol, text) {
+  node.replaceChildren();
+  html("span", "badge " + kind, symbol, node); html("span", "", text, node);
+}
+function refresh() {
+  const now = latest(), age = now ? Date.now() / 1000 - now.time : Infinity, live = age < 4;
+  const link = $("link"), dot = link.firstElementChild, text = link.lastElementChild;
+  if (!demo && !brokerOk) { dot.className = "dot bad"; text.textContent = "Not connected to the broker"; }
+  else if (!now) { dot.className = "dot"; text.textContent = "Connected, waiting for the bioreactor"; }
+  else if (live) { dot.className = "dot good"; text.textContent = "Live"; }
+  else { dot.className = "dot bad"; text.textContent = "No reading for " + (age < 120 ? Math.round(age) + " s" : Math.round(age / 60) + " min"); }
+
+  for (const chart of CHARTS) {
+    const v = now ? now[chart.key] : NaN, sp = now ? now[chart.set] : NaN, tol = tolerance[chart.key];
+    chart.value.replaceChildren();
+    chart.value.append(Number.isFinite(v) ? v.toFixed(chart.digits) : "–");
+    if (chart.unit) html("small", "", chart.unit, chart.value);
+    if (!now) setStatus(chart.status, "off", "–", "No reading yet");
+    else if (!live) setStatus(chart.status, "off", "–", "Last reading at " + clock(now.time));
+    else if (now.RUN === 0) setStatus(chart.status, "off", "–", "Stopped");
+    else if (Math.abs(v - sp) <= tol) setStatus(chart.status, "good", "✓", "Within ±" + tol + " of the setpoint");
+    else setStatus(chart.status, "bad", "!", (v > sp ? "Above" : "Below") + " the setpoint by " + Math.abs(v - sp).toFixed(chart.digits));
+
+    if (Number.isFinite(sp)) {
+      if (document.activeElement !== chart.input && pending[chart.topic] === undefined) chart.input.value = sp;
+      if (pending[chart.topic] !== undefined && Math.abs(pending[chart.topic] - sp) < 1e-6) delete pending[chart.topic];
+      if (pending[chart.topic] === undefined && !chart.confirm.classList.contains("error"))
+        chart.confirm.textContent = "Controller is using " + sp.toFixed(chart.setDigits) + (chart.unit ? " " + chart.unit : "");
+    }
+  }
+  if (now) {
+    CHARTS[0].extra.textContent = "Heater at " + Math.round((now.HEAT || 0) / 159 * 100) + "% of its limit";
+    CHARTS[1].extra.textContent = "Acid doses " + (now.ACID || 0) + " · Base doses " + (now.BASE || 0);
+    CHARTS[2].extra.textContent = "Motor drive " + Math.round(now.MOTOR || 0) + "%";
+    $("runButton").textContent = now.RUN === 0 ? "Start" : "Stop everything";
+    const faults = Object.keys(FAULTS).filter((bit) => (now.FAULT || 0) & Number(bit)).map((bit) => FAULTS[bit]);
+    $("faultBanner").hidden = !(faults.length && live);
+    $("faultText").textContent = "Fault: " + faults.join("; ") + ".";
+  }
+  for (const chart of CHARTS) draw(chart);
+  if (!$("tableCard").hidden) fillTable();
+}
+function fillTable() {
+  const body = $("tableBody"); body.replaceChildren();
+  for (const s of samples.slice(-30).reverse()) {
+    const row = html("tr", "", null, body);
+    html("td", "", clock(s.time), row);
+    for (const chart of CHARTS) {
+      html("td", "", Number.isFinite(s[chart.key]) ? s[chart.key].toFixed(chart.digits) : "", row);
+      html("td", "", Number.isFinite(s[chart.set]) ? s[chart.set].toFixed(chart.setDigits) : "", row);
+    }
+  }
+}
+$("windowButtons").addEventListener("click", (event) => {
+  const button = event.target.closest("button"); if (!button) return;
+  windowMinutes = Number(button.dataset.minutes);
+  for (const other of $("windowButtons").children) other.setAttribute("aria-pressed", other === button);
+  refresh();
+});
+$("tableButton").addEventListener("click", () => {
+  const card = $("tableCard"); card.hidden = !card.hidden;
+  $("tableButton").textContent = card.hidden ? "Show table" : "Hide table";
+  $("tableButton").setAttribute("aria-expanded", !card.hidden);
+  refresh();
+});
+
+// ---------- Data from the Python script ----------
+function applyState(state, logName) {
+  brokerOk = state.broker;
+  if (logName !== undefined) $("log").dataset.name = logName || "";
+  const name = $("log").dataset.name;
+  $("log").textContent = name ? "Logging to logs/" + name + " · " + state.rows + " rows" : "";
+}
+async function start() {
+  const history = await (await fetch("/history")).json();
+  tolerance = history.tolerance; controls = history.controls; demo = history.demo;
+  $("title").textContent = "Bioreactor " + history.team.toUpperCase();
+  $("demoBanner").hidden = !demo;
+  for (const chart of CHARTS) { chart.input.min = controls[chart.topic][0]; chart.input.max = controls[chart.topic][1]; }
+  samples.push(...history.samples);
+  applyState(history.state, history.log);
+  refresh();
+  const events = new EventSource("/events");
+  events.onmessage = (message) => {
+    const event = JSON.parse(message.data);
+    if (event.type === "sample") { samples.push(event); if (samples.length > 3600) samples.shift(); refresh(); }
+    else if (event.type === "state") { applyState(event); }
+  };
+  events.onerror = () => { brokerOk = false; };
+  setInterval(refresh, 1000);      // keeps the time axis moving and spots a stalled feed
+  window.addEventListener("resize", refresh);
+}
+start();
+</script>
+</body>
+</html>
